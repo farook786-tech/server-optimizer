@@ -1,0 +1,16 @@
+.git
+.env
+.env.*
+**/node_modules
+**/__pycache__
+**/.pytest_cache
+**/dist
+orion_env
+.venv
+venv
+*.db
+*.db-*
+logs
+artifacts
+*.pem
+*.key

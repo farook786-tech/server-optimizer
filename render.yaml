@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: inframind-vmakitec
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile.render
+    healthCheckPath: /api/health
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: DEBUG
+        value: "false"
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false
+      - key: CORS_ORIGINS
+        value: '["https://inframind.vmakitec.tech"]'
+      - key: COLLECTOR_INTERVAL_SECONDS
+        value: "10"

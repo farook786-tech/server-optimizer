@@ -1,27 +1,72 @@
-node_modules/
+# Environment & Secrets
 .env
 .env.local
-.env.*
+.env.*.local
+*.pem
+*.key
+*.cert
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+.venv/
+ENV/
+env.bak/
+venv.bak/
+*.egg-info/
 dist/
 build/
+eggs/
+.eggs/
+*.manifest
+*.spec
+
+# Testing & Coverage
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+.nox/
+coverage.xml
+*.cover
+
+# Node / Frontend
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+frontend/dist/
+frontend/dist-ssr/
+frontend/*.local
+
+# Logs
+logs/
 *.log
-.DS_Store
+
+# IDE & OS
 .vscode/
 .idea/
 *.swp
 *.swo
-coverage/
-.nyc_output/
-*.pid
-temp/
-cache/
-__pycache__/
-*.py[cod]
-venv/
-.venv/
-orion_env/
-logs/
-models/*.h5
+.DS_Store
+Thumbs.db
+
+# Database / Local volumes
+postgres_data/
+prometheus_data/
+redis_data/
 *.db
 *.sqlite
 *.sqlite3
+*.db-wal
+*.db-shm
+*.sqlite-wal
+*.sqlite-shm
+orion_env/
+artifacts/browser-e2e/
