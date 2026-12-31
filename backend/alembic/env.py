@@ -13,7 +13,13 @@ target_metadata = Base.metadata
 
 def get_sync_url() -> str:
     url = settings.DATABASE_URL
-    return url.replace("+asyncpg", "").replace("+aiosqlite", "")
+    # Select the installed synchronous driver explicitly; SQLAlchemy's default
+    # PostgreSQL driver may differ across releases.
+    if url.startswith("postgresql+asyncpg://"):
+        return url.replace("postgresql+asyncpg://", "postgresql+psycopg2://", 1)
+    if url.startswith("postgresql://"):
+        return url.replace("postgresql://", "postgresql+psycopg2://", 1)
+    return url.replace("+aiosqlite", "")
 
 
 def run_migrations_offline() -> None:

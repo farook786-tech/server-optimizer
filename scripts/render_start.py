@@ -13,7 +13,7 @@ def main():
     params = dict(parse_qsl(url.query, keep_blank_values=True))
     params.pop("ssl", None)
     params["sslmode"] = "require"
-    sync_url = urlunsplit(("postgresql", url.netloc, url.path, urlencode(params), ""))
+    sync_url = urlunsplit(("postgresql+psycopg2", url.netloc, url.path, urlencode(params), ""))
     env = os.environ.copy()
     env["DATABASE_URL"] = sync_url
     env["POSTGRES_PASSWORD"] = unquote(url.password)
