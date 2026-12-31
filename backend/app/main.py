@@ -21,6 +21,7 @@ import asyncio
 from backend.app.core.database import init_db
 from backend.app.core.redis import redis_service
 from backend.app.services.telemetry_buffer import telemetry_buffer
+from backend.app.monitoring import grafana_exporter
 
 
 @asynccontextmanager
@@ -61,15 +62,19 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             interval_seconds=float(settings.COLLECTOR_INTERVAL_SECONDS)
         )
     )
-
-    yield
-
-    # 2. Shutdown
-    logger.info(f"Shutting down {settings.APP_NAME} services...")
-    telemetry_buffer.stop_telemetry_collector_worker()
-    if not collector_task.done():
-        collector_task.cancel()
-    await redis_service.disconnect()
+    grafana_task = asyncio.create_task(grafana_exporter.run()) if grafana_exporter.enabled() else None
+    try:
+        yield
+    finally:
+        # 2. Shutdown
+        logger.info(f"Shutting down {settings.APP_NAME} services...")
+        telemetry_buffer.stop_telemetry_collector_worker()
+        tasks = [collector_task] + ([grafana_task] if grafana_task else [])
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await redis_service.disconnect()
 
 
 def create_app() -> FastAPI:

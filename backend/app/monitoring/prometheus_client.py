@@ -17,6 +17,13 @@ class PrometheusClient:
         self.timeout = timeout
         self._last_failed_ts: float = 0.0
 
+    def _auth(self):
+        if not settings.PROMETHEUS_USER and not settings.PROMETHEUS_TOKEN:
+            return None
+        if not (settings.PROMETHEUS_USER and settings.PROMETHEUS_TOKEN and self.base_url.startswith("https://")):
+            raise ValueError("Prometheus credentials require a complete HTTPS configuration")
+        return httpx.BasicAuth(settings.PROMETHEUS_USER, settings.PROMETHEUS_TOKEN)
+
     async def check_health(self) -> Tuple[bool, str, float]:
         """
         Check Prometheus server readiness via `/-/ready` endpoint.
@@ -26,7 +33,21 @@ class PrometheusClient:
             return False, "Prometheus unreachable (cached cooldown)", 0.0
         start_time = time.perf_counter()
         try:
-            async with httpx.AsyncClient(timeout=self.timeout) as client:
+            auth = self._auth()
+            async with httpx.AsyncClient(timeout=max(self.timeout, 5.0) if auth else self.timeout, auth=auth) as client:
+                if auth:
+                    response = await client.get(f"{self.base_url}/api/v1/query", params={"query": "time() - timestamp(inframind_operator_up)"})
+                    latency_ms = round((time.perf_counter() - start_time) * 1000, 2)
+                    if response.status_code != 200:
+                        return False, f"Prometheus query returned status {response.status_code}", latency_ms
+                    data = response.json()
+                    if data.get("status") != "success":
+                        return False, "Prometheus query unsuccessful", latency_ms
+                    samples = data.get("data", {}).get("result", [])
+                    max_age = max(180, settings.GRAFANA_METRICS_INTERVAL_SECONDS * 3)
+                    if any(0 <= float(s["value"][1]) <= max_age for s in samples):
+                        return True, "Grafana Cloud Prometheus: recent operator metrics verified", latency_ms
+                    return False, "Prometheus reachable; waiting for recent operator metrics", latency_ms
                 response = await client.get(f"{self.base_url}/-/ready")
                 latency_ms = round((time.perf_counter() - start_time) * 1000, 2)
                 if response.status_code == 200:
@@ -39,13 +60,13 @@ class PrometheusClient:
         except Exception as exc:
             self._last_failed_ts = time.time()
             latency_ms = round((time.perf_counter() - start_time) * 1000, 2)
-            return False, f"Prometheus check failed: {str(exc)}", latency_ms
+            return False, f"Prometheus check failed: {type(exc).__name__}", latency_ms
 
     async def query(self, promql: str) -> Dict[str, Any]:
         """
         Execute instant PromQL query: GET /api/v1/query?query=...
         """
-        async with httpx.AsyncClient(timeout=self.timeout) as client:
+        async with httpx.AsyncClient(timeout=max(self.timeout, 5.0) if self._auth() else self.timeout, auth=self._auth()) as client:
             response = await client.get(
                 f"{self.base_url}/api/v1/query",
                 params={"query": promql}
@@ -72,7 +93,7 @@ class PrometheusClient:
             "end": end_time.timestamp(),
             "step": step
         }
-        async with httpx.AsyncClient(timeout=self.timeout) as client:
+        async with httpx.AsyncClient(timeout=max(self.timeout, 5.0) if self._auth() else self.timeout, auth=self._auth()) as client:
             response = await client.get(
                 f"{self.base_url}/api/v1/query_range",
                 params=params
@@ -87,7 +108,7 @@ class PrometheusClient:
         """
         Retrieve active scrape targets: GET /api/v1/targets
         """
-        async with httpx.AsyncClient(timeout=self.timeout) as client:
+        async with httpx.AsyncClient(timeout=self.timeout, auth=self._auth()) as client:
             response = await client.get(f"{self.base_url}/api/v1/targets")
             response.raise_for_status()
             return response.json().get("data", {})

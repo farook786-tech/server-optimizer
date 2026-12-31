@@ -74,6 +74,12 @@ class Settings(BaseSettings):
         description="Prometheus base URL"
     )
     PROMETHEUS_SCRAPE_INTERVAL_SECONDS: int = 5
+    PROMETHEUS_USER: Optional[str] = None
+    PROMETHEUS_TOKEN: Optional[str] = None
+    GRAFANA_OTLP_URL: Optional[str] = None
+    GRAFANA_OTLP_USER: Optional[str] = None
+    GRAFANA_OTLP_TOKEN: Optional[str] = None
+    GRAFANA_METRICS_INTERVAL_SECONDS: int = Field(default=60, ge=30, le=600)
 
     # Orion AI Intelligence Engine (Optional OpenAI LLM Grounding)
     OPENAI_API_KEY: Optional[str] = Field(default=None, description="OpenAI API Key for Orion reasoning")
