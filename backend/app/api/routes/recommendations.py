@@ -4,6 +4,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from backend.app.core.database import get_db
+from backend.app.core.config import settings
 from backend.app.core.security import get_optional_auth_context
 from backend.app.models.audit import AuditLog
 from backend.app.models.server import Server
@@ -109,6 +110,11 @@ async def approve_recommendation(
             status_code=status.HTTP_423_LOCKED,
             detail="Emergency automation kill switch is ACTIVE. Execution blocked.",
         )
+
+    # The hosted service has no verified remote execution/verification channel.
+    # Do not mark an action as executed against the control-plane host instead.
+    if settings.is_production and not dry_run:
+        raise HTTPException(status_code=403, detail="Hosted beta supports advisory recommendations and dry runs only")
     allowed_server_ids = None
     if ctx:
         allowed_server_ids = list(

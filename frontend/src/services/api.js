@@ -134,4 +134,5 @@ export const rotateApiKey = (id) => fetch(`${API_BASE}/org/api-keys/${id}/rotate
 export const fetchPlans = () => fetch(`${API_BASE}/saas/plans`).then(handleJson);
 export const checkoutSandbox = (plan_tier, gateway = 'stripe_sandbox') => fetch(`${API_BASE}/saas/billing/checkout-sandbox`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...getAuthHeaders() }, body: JSON.stringify({ plan_tier, gateway }) }).then(handleJson);
 export const createSupportTicket = (payload) => fetch(`${API_BASE}/saas/support-tickets`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...getAuthHeaders() }, body: JSON.stringify(payload) }).then(handleJson);
+export const fetchSupportTickets = () => fetch(`${API_BASE}/saas/support-tickets`, { headers: getAuthHeaders() }).then(handleJson);
 export const getReportExportUrl = (format = 'csv') => `${API_BASE}/saas/reports/export?format=${format}`;

@@ -1,12 +1,33 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import * as api from '../services/api';
 
 const PAGES = ['home', 'product', 'solutions', 'integrations', 'docs', 'pricing', 'security', 'support'];
 
-export default function PublicSite({ onEnterWorkspace, onStartOnboarding, theme, onToggleTheme }) {
-  const [page, setPage] = useState('home');
+export default function PublicSite({ onEnterWorkspace, onStartOnboarding, theme, onToggleTheme, isAuthenticated, initialPage = 'home' }) {
+  const [page, setPage] = useState(initialPage);
   const [ticket, setTicket] = useState({ subject: '', description: '', priority: 'NORMAL' });
   const [ticketMsg, setTicketMsg] = useState(null);
+  const [ticketBusy, setTicketBusy] = useState(false);
+  const [tickets, setTickets] = useState([]);
+  const [historyError, setHistoryError] = useState('');
+  useEffect(() => {
+    if (page !== 'support' || !isAuthenticated) return;
+    let active = true;
+    api.fetchSupportTickets().then(rows => { if (active) { setTickets(rows); setHistoryError(''); } }).catch(() => { if (active) setHistoryError('Unable to load tickets. Please try again.'); });
+    return () => { active = false; };
+  }, [page, isAuthenticated]);
+  async function submitTicket(event) {
+    event.preventDefault();
+    setTicketBusy(true);
+    setTicketMsg(null);
+    try {
+      const saved = await api.createSupportTicket(ticket);
+      setTickets(rows => [saved, ...rows]);
+      setTicketMsg(`Ticket ${saved.id} submitted. Track its status below.`);
+      setTicket({ subject: '', description: '', priority: 'NORMAL' });
+    } catch (error) { setTicketMsg(error.message); }
+    finally { setTicketBusy(false); }
+  }
 
   return (
     <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', background: 'var(--bg-app)', color: 'var(--text-primary)' }}>
@@ -38,7 +59,7 @@ export default function PublicSite({ onEnterWorkspace, onStartOnboarding, theme,
         </div>
         <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
           <button className="btn" onClick={onToggleTheme}>{theme === 'dark' ? 'Light' : 'Dark'}</button>
-          <button className="btn" onClick={onEnterWorkspace}>Sign In</button>
+          <button className="btn" onClick={onEnterWorkspace}>{isAuthenticated ? 'Open Workspace' : 'Sign In'}</button>
           <button className="btn btn-primary" onClick={onStartOnboarding}>Get Started</button>
         </div>
       </header>
@@ -61,6 +82,7 @@ export default function PublicSite({ onEnterWorkspace, onStartOnboarding, theme,
                 <button className="btn btn-primary" onClick={onStartOnboarding}>Connect Your First Server</button>
                 <button className="btn" onClick={onEnterWorkspace}>Open Live Workspace</button>
               </div>
+              <p style={{ color: 'var(--text-secondary)', marginTop: '10px', fontSize: '0.84rem' }}>Free hosted beta: 14-day trial, up to 5 servers, no payment required. Automated remediation disabled in the trial.</p>
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '16px' }}>
@@ -154,14 +176,23 @@ python ${import.meta.env.VITE_HOSTED_BETA === 'true' ? 'inframind_agent.py' : 'a
         {page === 'support' && (
           <div className="panel" style={{ padding: '24px', maxWidth: '620px' }}>
             <h2 style={{ fontSize: '1.3rem', marginBottom: '12px' }}>VMAKITEC Customer Support</h2>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-              <input className="input" placeholder="Subject" value={ticket.subject} onChange={e => setTicket({ ...ticket, subject: e.target.value })} />
-              <textarea className="input" rows={4} placeholder="Describe your infrastructure or onboarding issue..." value={ticket.description} onChange={e => setTicket({ ...ticket, description: e.target.value })} />
-              <button className="btn btn-primary" onClick={() => api.createSupportTicket(ticket).then(r => { setTicketMsg(`Ticket ${r.id} submitted.`); setTicket({ subject: '', description: '', priority: 'NORMAL' }); }).catch(e => setTicketMsg(e.message))}>
-                Submit Support Ticket
-              </button>
-              {ticketMsg && <div style={{ fontSize: '0.84rem', color: 'var(--accent)' }}>{ticketMsg}</div>}
-            </div>
+            {!isAuthenticated ? <div style={{ display: 'grid', gap: '12px' }}>
+              <p>Sign in to your workspace to submit and track private support tickets.</p>
+              <button className="btn btn-primary" onClick={onEnterWorkspace}>Sign In</button>
+              <button className="btn" onClick={onStartOnboarding}>Create free trial workspace</button>
+            </div> : <>
+              <form onSubmit={submitTicket} style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                <label>Subject<input className="input" style={{ width: '100%' }} placeholder="Subject" required minLength={3} maxLength={255} value={ticket.subject} onChange={e => setTicket({ ...ticket, subject: e.target.value })} /></label>
+                <label>Description<textarea className="input" style={{ width: '100%' }} rows={4} placeholder="Describe your infrastructure or onboarding issue..." required minLength={5} maxLength={2000} value={ticket.description} onChange={e => setTicket({ ...ticket, description: e.target.value })} /></label>
+                <label>Priority<select className="input" value={ticket.priority} onChange={e => setTicket({ ...ticket, priority: e.target.value })}>{['LOW', 'NORMAL', 'HIGH', 'URGENT'].map(p => <option key={p}>{p}</option>)}</select></label>
+                <button className="btn btn-primary" disabled={ticketBusy}>{ticketBusy ? 'Submitting…' : 'Submit Support Ticket'}</button>
+                {ticketMsg && <div role="status" style={{ fontSize: '0.84rem', color: 'var(--accent)' }}>{ticketMsg}</div>}
+              </form>
+              <h3 style={{ marginTop: '24px' }}>Your workspace tickets</h3>
+              {historyError && <p role="alert">{historyError}</p>}
+              {!tickets.length && !historyError && <p>No tickets yet.</p>}
+              {tickets.map(t => <div key={t.id} style={{ borderTop: '1px solid var(--border-color)', padding: '10px 0' }}><strong>{t.subject}</strong><div>{t.status.replaceAll('_', ' ')} · {t.priority}</div><small>{t.id}</small></div>)}
+            </>}
           </div>
         )}
       </main>

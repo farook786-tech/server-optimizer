@@ -15,11 +15,29 @@ from datetime import datetime, timezone
 import psutil
 
 
+_previous_network_sample = None
+
+
+def network_rates(net, now: float) -> tuple[float, float]:
+    """Compute bytes per second from cumulative counters, using monotonic time."""
+    global _previous_network_sample
+    if net is None:
+        _previous_network_sample = None
+        return 0.0, 0.0
+    previous = _previous_network_sample
+    _previous_network_sample = (now, net.bytes_recv, net.bytes_sent)
+    if previous is None or now <= previous[0]:
+        return 0.0, 0.0
+    elapsed = now - previous[0]
+    return max(0.0, (net.bytes_recv - previous[1]) / elapsed), max(0.0, (net.bytes_sent - previous[2]) / elapsed)
+
+
 def collect_snapshot() -> dict:
     mem = psutil.virtual_memory()
     disk_path = "C:\\" if platform.system() == "Windows" else "/"
     disk = psutil.disk_usage(disk_path)
     net = psutil.net_io_counters()
+    rx_rate, tx_rate = network_rates(net, time.monotonic())
     load_1m = os.getloadavg()[0] if hasattr(os, "getloadavg") else round((psutil.cpu_percent(interval=None) / 100.0) * (psutil.cpu_count() or 1), 2)
     return {
         "hostname": socket.gethostname(),
@@ -27,7 +45,7 @@ def collect_snapshot() -> dict:
         "cpu": {"utilization_percent": round(psutil.cpu_percent(interval=0.2), 2), "cores": psutil.cpu_count(logical=True) or 1},
         "memory": {"utilization_percent": round(mem.percent, 2), "total_mb": round(mem.total / (1024 * 1024), 2)},
         "disk": {"utilization_percent": round(disk.percent, 2), "total_gb": round(disk.total / (1024 ** 3), 2)},
-        "network": {"rx_bytes_per_sec": float(net.bytes_recv if net else 0), "tx_bytes_per_sec": float(net.bytes_sent if net else 0)},
+        "network": {"rx_bytes_per_sec": rx_rate, "tx_bytes_per_sec": tx_rate},
         "system": {"load_1m": float(load_1m)},
     }
 

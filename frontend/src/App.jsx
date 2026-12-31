@@ -86,6 +86,7 @@ export default function App() {
   const [newInteg, setNewInteg] = useState({ name: '', provider: 'slack', endpoint_url: '' });
   const [newServer, setNewServer] = useState({ hostname: '', ip_address: '', os: 'Linux Ubuntu 24.04', environment: 'production' });
   const [authUser, setAuthUser] = useState(null);
+  const [publicPage, setPublicPage] = useState('home');
   const [apiKeys, setApiKeys] = useState([]);
   const [newKeyResult, setNewKeyResult] = useState(null);
   const [authForm, setAuthForm] = useState({ email: '', password: '', full_name: '', organization_name: '' });
@@ -234,6 +235,8 @@ export default function App() {
     return (
       <PublicSite
         theme={theme}
+        isAuthenticated={Boolean(authUser)}
+        initialPage={publicPage}
         onToggleTheme={() => setTheme(t => t === 'dark' ? 'light' : 'dark')}
         onEnterWorkspace={enterWorkspace}
         onStartOnboarding={() => setViewMode('onboarding')}
@@ -296,7 +299,8 @@ export default function App() {
         ))}
         <div style={{ marginTop: 'auto', paddingTop: '12px', borderTop: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', gap: '6px' }}>
           <button className="btn" onClick={() => setViewMode('onboarding')}>Onboarding Wizard</button>
-          <button className="btn" onClick={() => setViewMode('public')}>Public Website</button>
+          <button className="btn" onClick={() => { setPublicPage('home'); setViewMode('public'); }}>Public Website</button>
+          <button className="btn" onClick={() => { setPublicPage('support'); setViewMode('public'); }}>Support</button>
         </div>
       </aside>
 
@@ -609,7 +613,7 @@ export default function App() {
                   {rec.status === 'PENDING' ? (
                     <div style={{ display: 'flex', gap: '6px' }}>
                       <button className="btn" onClick={() => api.approveRecommendation(rec.id, true).then(r => pushNotif('info', `Dry-run: ${r.status}`))}>Dry Run</button>
-                      <button className="btn btn-primary" disabled={killSwitch} onClick={() => api.approveRecommendation(rec.id, false).then(() => { syncControlPlane(); pushNotif('success', `Executed ${rec.action_type}`); }).catch(e => pushNotif('error', e.message))}>Approve & Execute</button>
+                      {!HOSTED_BETA && <button className="btn btn-primary" disabled={killSwitch} onClick={() => api.approveRecommendation(rec.id, false).then(() => { syncControlPlane(); pushNotif('success', `Executed ${rec.action_type}`); }).catch(e => pushNotif('error', e.message))}>Approve & Execute</button>}
                     </div>
                   ) : statusBadge(rec.status)}
                 </div>
