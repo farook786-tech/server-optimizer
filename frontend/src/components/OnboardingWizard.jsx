@@ -1,6 +1,9 @@
 import React, { useState } from 'react';
 import * as api from '../services/api';
 
+const HOSTED_BETA = import.meta.env.VITE_HOSTED_BETA === 'true';
+const AGENT_URL = HOSTED_BETA ? window.location.origin : 'http://127.0.0.1:8000';
+
 const INFRA_TYPES = [
   { id: 'linux', label: 'Linux Server', supported: true },
   { id: 'windows', label: 'Windows Server', supported: true },
@@ -39,9 +42,13 @@ export default function OnboardingWizard({ onComplete, onCancel }) {
     try {
       const [srv, disc, intel] = await Promise.all([
         api.fetchServers(),
-        api.fetchDiscoveryInventory(),
+        HOSTED_BETA ? Promise.resolve(null) : api.fetchDiscoveryInventory(),
         api.fetchIntelligenceOverview(),
       ]);
+      if (HOSTED_BETA && (srv.length === 0 || !intel?.telemetry?.cpu)) {
+        setError('No live agent telemetry yet. Start the agent on your server and retry.');
+        return;
+      }
       setVerifyStatus({ servers: srv.length, risk: intel?.risk_assessment?.risk_score, status: intel?.telemetry_freshness?.status });
       setDiscovery(disc);
       setStep(8);
@@ -102,14 +109,17 @@ export default function OnboardingWizard({ onComplete, onCancel }) {
             <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
               5–7. Install and run the cross-platform monitoring agent on your target host, then verify connectivity:
             </div>
+            {HOSTED_BETA && <a className="btn" href="/inframind_agent.py" download="inframind_agent.py">Download monitoring agent</a>}
             <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-muted)' }}>Windows (PowerShell):</div>
             <pre style={{ background: 'var(--bg-elevated)', padding: '10px', borderRadius: '6px', fontSize: '0.76rem', overflowX: 'auto' }}>
 {`$env:INFRAMIND_API_KEY="${apiKey || '<YOUR_KEY>'}"
-python agents\\inframind_agent.py --url http://127.0.0.1:8000 --interval 5`}
+python -m pip install psutil
+python ${HOSTED_BETA ? 'inframind_agent.py' : 'agents\\inframind_agent.py'} --url ${AGENT_URL} --interval 10`}
             </pre>
             <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-muted)' }}>Linux (Bash / Background):</div>
             <pre style={{ background: 'var(--bg-elevated)', padding: '10px', borderRadius: '6px', fontSize: '0.76rem', overflowX: 'auto' }}>
-{`INFRAMIND_API_KEY="${apiKey || '<YOUR_KEY>'}" nohup python3 agents/inframind_agent.py --url http://127.0.0.1:8000 --interval 5 > inframind-agent.log 2>&1 &
+{`python3 -m pip install psutil
+INFRAMIND_API_KEY="${apiKey || '<YOUR_KEY>'}" nohup python3 ${HOSTED_BETA ? 'inframind_agent.py' : 'agents/inframind_agent.py'} --url ${AGENT_URL} --interval 10 > inframind-agent.log 2>&1 &
 # Uninstall / Stop: pkill -f inframind_agent.py`}
             </pre>
             <button className="btn btn-primary" onClick={handleVerifyConnection}>Verify Connection & Discover Host</button>

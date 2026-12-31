@@ -114,9 +114,11 @@ export default function PublicSite({ onEnterWorkspace, onStartOnboarding, theme,
         {page === 'docs' && (
           <div className="panel" style={{ padding: '24px' }}>
             <h2 style={{ fontSize: '1.3rem', marginBottom: '12px' }}>Quickstart Documentation</h2>
+            {import.meta.env.VITE_HOSTED_BETA === 'true' && <a className="btn" href="/inframind_agent.py" download="inframind_agent.py">Download monitoring agent</a>}
             <pre style={{ background: 'var(--bg-elevated)', padding: '14px', borderRadius: '8px', fontSize: '0.8rem', overflowX: 'auto' }}>
 {`# 1. Start the cross-platform agent on Linux or Windows
-python agents/inframind_agent.py --url http://127.0.0.1:8000 --api-key <YOUR_ORG_API_KEY> --interval 5`}
+python -m pip install psutil
+python ${import.meta.env.VITE_HOSTED_BETA === 'true' ? 'inframind_agent.py' : 'agents/inframind_agent.py'} --url ${import.meta.env.VITE_HOSTED_BETA === 'true' ? window.location.origin : 'http://127.0.0.1:8000'} --api-key <YOUR_ORG_API_KEY> --interval 10`}
             </pre>
           </div>
         )}

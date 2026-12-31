@@ -4,6 +4,7 @@ import PublicSite from './components/PublicSite';
 import OnboardingWizard from './components/OnboardingWizard';
 import CommandPalette from './components/CommandPalette';
 
+const HOSTED_BETA = import.meta.env.VITE_HOSTED_BETA === 'true';
 const NAV_ITEMS = [
   { id: 'overview', label: 'Overview' },
   { id: 'infrastructure', label: 'Infrastructure' },
@@ -38,7 +39,7 @@ function Sparkline({ points = [], color = '#3b82f6', label = 'Metric' }) {
 }
 
 export default function App() {
-  const [viewMode, setViewMode] = useState('workspace'); // 'public' | 'onboarding' | 'workspace'
+  const [viewMode, setViewMode] = useState(HOSTED_BETA ? 'public' : 'workspace');
   const [section, setSection] = useState('overview');
   const [theme, setTheme] = useState('dark');
   const [envFilter, setEnvFilter] = useState('all');
@@ -88,6 +89,35 @@ export default function App() {
   const [apiKeys, setApiKeys] = useState([]);
   const [newKeyResult, setNewKeyResult] = useState(null);
   const [authForm, setAuthForm] = useState({ email: '', password: '', full_name: '', organization_name: '' });
+  const [authError, setAuthError] = useState('');
+  const [authBusy, setAuthBusy] = useState(false);
+  const workspaceActive = viewMode === 'workspace' && (!HOSTED_BETA || Boolean(authUser));
+
+  const enterWorkspace = async () => {
+    if (!HOSTED_BETA) { setViewMode('workspace'); return; }
+    if (localStorage.getItem('inframind_token')) {
+      try {
+        setAuthUser(await api.fetchCurrentUser());
+        setViewMode('workspace');
+        return;
+      } catch { localStorage.removeItem('inframind_token'); setAuthUser(null); }
+    }
+    setViewMode('login');
+  };
+
+  const signIn = async (event) => {
+    event.preventDefault();
+    setAuthBusy(true);
+    setAuthError('');
+    try {
+      const result = await api.loginUser({ email: authForm.email, password: authForm.password });
+      localStorage.setItem('inframind_token', result.access_token);
+      setAuthUser(result);
+      setAuthForm({ email: '', password: '', full_name: '', organization_name: '' });
+      setViewMode('workspace');
+    } catch (error) { setAuthError(error.message); }
+    finally { setAuthBusy(false); }
+  };
 
   const pushNotif = (type, message) => {
     setNotifications(prev => [{ id: Date.now(), type, message, at: new Date().toLocaleTimeString() }, ...prev].slice(0, 15));
@@ -109,6 +139,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (!workspaceActive) return;
     const unsub = api.subscribeTelemetryStream(
       (payload) => {
         setTelemetry(payload);
@@ -118,13 +149,13 @@ export default function App() {
       setStreamStatus
     );
     return () => unsub();
-  }, []);
+  }, [workspaceActive, authUser?.user?.id]);
 
   const syncControlPlane = async () => {
     const days = timeRange === '15m' || timeRange === '1h' ? 1 : timeRange === '7d' ? 7 : 30;
     const [h, , sList, intel, pred, topo, incs, mws, recs, ks, oStatus, bi, sm, disc, lg, tr, dep, integ] = await Promise.all([
       api.fetchSystemHealth().catch(() => null),
-      api.fetchSelfServer().catch(() => null),
+      HOSTED_BETA ? Promise.resolve(null) : api.fetchSelfServer().catch(() => null),
       api.fetchServers().catch(() => []),
       api.fetchIntelligenceOverview().catch(() => null),
       api.fetchPredictiveRisk().catch(() => null),
@@ -136,7 +167,7 @@ export default function App() {
       api.fetchOrionStatus().catch(() => null),
       api.fetchBusinessImpact(days).catch(() => null),
       api.fetchSystemMetrics().catch(() => null),
-      api.fetchDiscoveryInventory().catch(() => null),
+      HOSTED_BETA ? Promise.resolve(null) : api.fetchDiscoveryInventory().catch(() => null),
       api.fetchLogs(globalSearch).catch(() => []),
       api.fetchTraces().catch(() => []),
       api.fetchDeployments().catch(() => []),
@@ -170,14 +201,16 @@ export default function App() {
   };
 
   useEffect(() => {
+    if (!workspaceActive) return;
     syncControlPlane();
-    const timer = setInterval(syncControlPlane, 10000);
+    const timer = setInterval(syncControlPlane, HOSTED_BETA ? 30000 : 10000);
     return () => clearInterval(timer);
-  }, [timeRange, globalSearch]);
+  }, [workspaceActive, timeRange, globalSearch]);
 
   useEffect(() => {
+    if (!workspaceActive || HOSTED_BETA) return;
     api.runSimulation(simDelta).then(setSimResult).catch(() => null);
-  }, [simDelta]);
+  }, [workspaceActive, simDelta]);
 
   const cmdItems = useMemo(() => [
     ...NAV_ITEMS.map(n => ({ id: `nav-${n.id}`, label: `Go to ${n.label}`, category: 'Navigation', action: () => setSection(n.id) })),
@@ -202,17 +235,31 @@ export default function App() {
       <PublicSite
         theme={theme}
         onToggleTheme={() => setTheme(t => t === 'dark' ? 'light' : 'dark')}
-        onEnterWorkspace={() => setViewMode('workspace')}
+        onEnterWorkspace={enterWorkspace}
         onStartOnboarding={() => setViewMode('onboarding')}
       />
     );
   }
 
+  if (viewMode === 'login' || (HOSTED_BETA && viewMode === 'workspace' && !authUser)) {
+    return <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', padding: '24px', background: 'var(--bg-app)' }}>
+      <form className="panel" onSubmit={signIn} style={{ width: '100%', maxWidth: '420px', padding: '28px', display: 'grid', gap: '14px' }}>
+        <h1 style={{ fontSize: '1.4rem' }}>Sign in to InfraMind</h1>
+        <label>Email<input className="input" style={{ width: '100%' }} type="email" autoComplete="email" required value={authForm.email} onChange={e => setAuthForm({ ...authForm, email: e.target.value })} /></label>
+        <label>Password<input className="input" style={{ width: '100%' }} type="password" autoComplete="current-password" required value={authForm.password} onChange={e => setAuthForm({ ...authForm, password: e.target.value })} /></label>
+        {authError && <div role="alert" style={{ color: '#f87171' }}>{authError}</div>}
+        <button className="btn btn-primary" disabled={authBusy}>{authBusy ? 'Signing in…' : 'Sign In'}</button>
+        <button type="button" className="btn" onClick={() => setViewMode('onboarding')}>Create free trial workspace</button>
+        <button type="button" className="btn" onClick={() => setViewMode('public')}>Back to website</button>
+      </form>
+    </div>;
+  }
+
   if (viewMode === 'onboarding') {
     return (
       <OnboardingWizard
-        onComplete={() => { syncControlPlane(); setViewMode('workspace'); }}
-        onCancel={() => setViewMode('workspace')}
+        onComplete={() => HOSTED_BETA ? enterWorkspace() : (syncControlPlane(), setViewMode('workspace'))}
+        onCancel={() => HOSTED_BETA ? enterWorkspace() : setViewMode('workspace')}
       />
     );
   }
@@ -338,7 +385,8 @@ export default function App() {
                     </div>
                   )}
 
-                  {telemetry && (
+                  {HOSTED_BETA && !telemetry?.cpu && <div className="panel" style={{ padding: '20px' }}>No live telemetry yet. Connect a monitoring agent to your workspace to see infrastructure metrics.</div>}
+                  {telemetry?.cpu && (
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px' }}>
                       <div className="panel" style={{ padding: '16px' }}>
                         <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 700 }}>CPU</div>
@@ -447,9 +495,10 @@ export default function App() {
             <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
               <div className="panel" style={{ padding: '20px' }}>
                 <h2 style={{ fontSize: '1rem', marginBottom: '10px' }}>HTTP Endpoint Probe</h2>
+                {HOSTED_BETA && <p style={{ color: 'var(--text-muted)' }}>Available in self-hosted installations; disabled in the shared beta.</p>}
                 <div style={{ display: 'flex', gap: '8px', marginBottom: '10px' }}>
-                  <input className="input" style={{ flex: 1 }} value={probeUrl} onChange={e => setProbeUrl(e.target.value)} />
-                  <button className="btn btn-primary" onClick={() => api.probeHttpApp(probeUrl).then(setProbeResult).catch(e => pushNotif('error', e.message))}>Probe</button>
+                  <input className="input" disabled={HOSTED_BETA} style={{ flex: 1 }} value={probeUrl} onChange={e => setProbeUrl(e.target.value)} />
+                  <button className="btn btn-primary" disabled={HOSTED_BETA} onClick={() => api.probeHttpApp(probeUrl).then(setProbeResult).catch(e => pushNotif('error', e.message))}>Probe</button>
                 </div>
                 {probeResult && <pre style={{ fontSize: '0.78rem', background: 'var(--bg-elevated)', padding: '10px', borderRadius: '6px' }}>{JSON.stringify(probeResult, null, 2)}</pre>}
               </div>
@@ -538,7 +587,8 @@ export default function App() {
               )}
               <div className="panel" style={{ padding: '20px' }}>
                 <h2 style={{ fontSize: '1rem', marginBottom: '10px' }}>What-If Capacity Simulator ({simDelta > 0 ? `+${simDelta}%` : `${simDelta}%`})</h2>
-                <input type="range" min="-50" max="200" step="10" value={simDelta} onChange={e => setSimDelta(Number(e.target.value))} style={{ width: '100%', marginBottom: '12px' }} />
+                {HOSTED_BETA && <p style={{ color: 'var(--text-muted)' }}>Shared-host simulation is disabled in the hosted beta.</p>}
+                <input type="range" disabled={HOSTED_BETA} min="-50" max="200" step="10" value={simDelta} onChange={e => setSimDelta(Number(e.target.value))} style={{ width: '100%', marginBottom: '12px' }} />
                 {simResult && <pre style={{ fontSize: '0.78rem', background: 'var(--bg-elevated)', padding: '12px', borderRadius: '6px' }}>{JSON.stringify(simResult, null, 2)}</pre>}
               </div>
             </div>
@@ -627,7 +677,7 @@ export default function App() {
                   <div style={{ fontSize: '0.85rem' }}>Signed in as <strong>{authUser.user?.email}</strong> ({authUser.user?.role})</div>
                   <div style={{ display: 'flex', gap: '8px' }}>
                     <button className="btn btn-primary" onClick={() => api.createApiKey('agent-key').then(k => { setNewKeyResult(k); syncControlPlane(); })}>Generate Agent API Key</button>
-                    <button className="btn" onClick={() => { localStorage.removeItem('inframind_token'); setAuthUser(null); setApiKeys([]); }}>Sign Out</button>
+                    <button className="btn" onClick={() => { localStorage.removeItem('inframind_token'); if (HOSTED_BETA) { window.location.reload(); return; } setAuthUser(null); setApiKeys([]); }}>Sign Out</button>
                   </div>
                   {newKeyResult && <div style={{ padding: '10px', background: 'var(--bg-elevated)', borderRadius: '6px', fontSize: '0.8rem' }}>Key: <code>{newKeyResult.raw_key}</code></div>}
                   {apiKeys.map(k => (

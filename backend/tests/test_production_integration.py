@@ -65,3 +65,30 @@ async def test_sse_stream_ticket_requires_auth():
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         unauth = await client.post("/api/metrics/stream-ticket")
         assert unauth.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_production_agent_registration_and_cross_tenant_rejection(monkeypatch):
+    from backend.app.core.config import settings
+    monkeypatch.setattr(settings, "APP_ENV", "production")
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        keys = []
+        for suffix in ("alpha", "beta"):
+            reg = await client.post("/api/auth/register", json={"email": f"agent-reg-{suffix}@example.test", "password": "Password!123", "full_name": "Test Owner", "organization_name": f"Agent Registration {suffix}"})
+            assert reg.status_code == 201
+            key = await client.post("/api/org/api-keys", headers={"Authorization": f"Bearer {reg.json()['access_token']}"}, json={"name": "agent"})
+            assert key.status_code in (200, 201)
+            keys.append({"X-Agent-Secret": key.json()["raw_key"]})
+        node = {"hostname": "hosted-agent-reg-test", "ip_address": "192.0.2.10", "os": "Linux", "environment": "production"}
+        first = await client.post("/api/agent/register", headers=keys[0], json=node)
+        assert first.status_code == 200
+        server_id = first.json()["id"]
+        repeat = await client.post("/api/agent/register", headers=keys[0], json=node)
+        assert repeat.json()["id"] == server_id
+        duplicate = await client.post("/api/agent/register", headers=keys[1], json=node)
+        assert duplicate.status_code == 409
+        telemetry = {"server_id": server_id, "agent_id": "agent-1", "timestamp": "2026-12-31T12:00:00Z", "telemetry": {"cpu": {"utilization_percent": 42}}}
+        denied = await client.post("/api/agent/metrics", headers=keys[1], json=telemetry)
+        assert denied.status_code == 404
+        denied = await client.post("/api/agent/heartbeat", headers=keys[1], json={"server_id": server_id, "agent_id": "agent-1"})
+        assert denied.status_code == 404

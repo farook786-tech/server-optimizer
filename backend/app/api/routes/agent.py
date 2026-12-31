@@ -12,7 +12,8 @@ from backend.app.models.incident import IncidentSeverity, MaintenanceWindow
 from backend.app.models.observability import TelemetrySample
 from backend.app.models.server import Server
 from backend.app.models.tenant import AgentApiKey, UsageMetric
-from backend.app.schemas.server import ServerHeartbeat
+from backend.app.schemas.server import ServerCreate, ServerHeartbeat, ServerResponse
+from backend.app.api.routes.servers import register_server
 from backend.app.services.anomaly_service import anomaly_service
 from backend.app.services.baseline_service import BaselineEngine
 from backend.app.services.incident_service import IncidentIntelligenceService
@@ -83,6 +84,33 @@ async def verify_agent_auth(
     )
 
 
+@router.post("/register", response_model=ServerResponse)
+async def register_agent_node(
+    payload: ServerCreate,
+    org_id: Optional[str] = Depends(verify_agent_auth),
+    db: AsyncSession = Depends(get_db),
+) -> ServerResponse:
+    if settings.is_production and not org_id:
+        raise HTTPException(status_code=403, detail="Organization agent key required")
+    existing = await ServerService.get_server_by_hostname(db, payload.hostname)
+    if existing:
+        if existing.organization_id != org_id:
+            raise HTTPException(status_code=409, detail="Hostname unavailable; choose a unique hostname")
+        return ServerResponse.model_validate(existing)
+    return await register_server(payload=payload, ctx={"org_id": org_id} if org_id else None, db=db)
+
+
+async def resolve_agent_server(db: AsyncSession, server_id: str, org_id: Optional[str]):
+    server = await ServerService.get_server_by_id(db, server_id)
+    if not server:
+        server = await ServerService.get_server_by_hostname(db, server_id)
+    if server and server.organization_id != org_id and (org_id or settings.is_production):
+        raise HTTPException(status_code=404, detail="Server not found in workspace")
+    if settings.is_production and (not org_id or not server):
+        raise HTTPException(status_code=404, detail="Register a server with your organization agent key first")
+    return server
+
+
 @router.post("/heartbeat", response_model=Dict[str, Any])
 async def agent_heartbeat(
     payload: AgentHeartbeatPayload,
@@ -94,9 +122,7 @@ async def agent_heartbeat(
     Updates Server DB last_heartbeat and health state machine when registered.
     """
     now = datetime.now(timezone.utc)
-    server = await ServerService.get_server_by_id(db, payload.server_id)
-    if not server:
-        server = await ServerService.get_server_by_hostname(db, payload.server_id)
+    server = await resolve_agent_server(db, payload.server_id, org_id)
     if server:
         if org_id and server.organization_id and server.organization_id != org_id:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Tenant mismatch for server")
@@ -131,6 +157,10 @@ async def ingest_agent_metrics(
     Direct authenticated telemetry ingestion endpoint for external InfraMind agents.
     Ingests genuine time-series telemetry into the ring buffer and persistent storage.
     """
+    server = await resolve_agent_server(db, payload.server_id, org_id)
+    if server:
+        payload.server_id = server.id
+        payload.telemetry["hostname"] = server.hostname
     telemetry_buffer.record_sample(payload.server_id, payload.telemetry, update_primary=False)
     await telemetry_buffer._broadcast_to_subscribers({
         **payload.telemetry,
@@ -165,9 +195,6 @@ async def ingest_agent_metrics(
         db.add(UsageMetric(organization_id=org_id, metric_name="telemetry_samples_ingested", quantity=1.0))
 
     # Real-time autonomous detection pipeline: Baseline -> Anomaly -> Incident -> Recommendation
-    server = await ServerService.get_server_by_id(db, payload.server_id)
-    if not server:
-        server = await ServerService.get_server_by_hostname(db, payload.server_id)
     resolved_server_id = server.id if server else None
 
     cpu_history = telemetry_buffer.get_metric_history(payload.server_id, "cpu_utilization", max_samples=60) or [cpu]
@@ -189,6 +216,7 @@ async def ingest_agent_metrics(
                 select(MaintenanceWindow).where(
                     MaintenanceWindow.starts_at <= now_utc,
                     MaintenanceWindow.ends_at >= now_utc,
+                    MaintenanceWindow.organization_id == org_id,
                 )
             )
         ).scalars().all()

@@ -71,10 +71,10 @@ def register_node(base_url: str, api_key: str | None = None) -> str | None:
         "total_disk_gb": int(snap["disk"]["total_gb"]),
     }
     try:
-        res = post_json(f"{base_url}/api/servers", payload, api_key)
+        res = post_json(f"{base_url}/api/agent/register" if api_key else f"{base_url}/api/servers", payload, api_key)
         return res.get("id")
     except urllib.error.HTTPError as exc:
-        if exc.code == 409:
+        if exc.code == 409 and not api_key:
             return hostname
         raise
 
