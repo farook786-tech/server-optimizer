@@ -69,6 +69,11 @@ async def test_real_host_sample_ingestion_is_tenant_scoped(monkeypatch):
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
         owner, _ = await register(client, "host-qa")
         other, _ = await register(client, "host-other")
+        empty = (await client.post("/api/orion/investigate", headers=owner, json={"query": "Check my servers"})).json()
+        assert empty["grounding_status"] == "INSUFFICIENT_DATA"
+        assert empty["supporting_metrics"] is None and empty["predictions"] == []
+        predictive = (await client.get("/api/intelligence/predictive", headers=owner)).json()
+        assert predictive["status"] == "NO_TELEMETRY" and predictive["cpu_forecast"] == {}
         assert (await client.post("/api/recommendations/qa/approve", headers=owner)).status_code == 403
         keys = await client.post("/api/org/api-keys", headers=owner, json={"name": "test-host"})
         agent = {"X-Agent-Secret": keys.json()["raw_key"]}
@@ -79,6 +84,10 @@ async def test_real_host_sample_ingestion_is_tenant_scoped(monkeypatch):
         server = await client.post("/api/agent/register", headers=agent, json={"hostname": name, "ip_address": "192.0.2.30", "os": "QA host", "environment": "staging"})
         assert server.status_code == 200
         sid = server.json()["id"]
+        pending = (await client.post("/api/orion/investigate", headers=owner, json={"query": "Check server", "server_id": sid})).json()
+        assert pending["grounding_status"] == "INSUFFICIENT_DATA"
+        assert (await client.post("/api/orion/investigate", headers=other, json={"query": "Check server", "server_id": sid})).status_code == 404
+        assert (await client.get(f"/api/intelligence/predictive?hostname={sid}", headers=other)).status_code == 404
         hb = await client.post("/api/agent/heartbeat", headers=agent, json={"server_id": sid, "agent_id": "qa", "cpu_utilization": sample["cpu"]["utilization_percent"]})
         assert hb.json()["status"] == "ACK"
         result = await client.post("/api/agent/metrics", headers=agent, json={"server_id": sid, "agent_id": "qa", "timestamp": sample["timestamp"], "telemetry": sample})
@@ -86,4 +95,9 @@ async def test_real_host_sample_ingestion_is_tenant_scoped(monkeypatch):
         live = (await client.get("/api/metrics/live", headers=owner)).json()
         assert live["hostname"] == name
         assert live["cpu"]["utilization_percent"] == sample["cpu"]["utilization_percent"]
+        analysis = (await client.post("/api/orion/investigate", headers=owner, json={"query": "Check this server", "server_id": sid})).json()
+        assert analysis["target_host"] == name
+        assert analysis["supporting_metrics"]["cpu_percent"] == sample["cpu"]["utilization_percent"]
+        assert analysis["supporting_metrics"]["top_process"] is None
+        assert analysis["predictions"] == []
         assert (await client.get("/api/metrics/live", headers=other)).json()["status"] == "NO_TELEMETRY"

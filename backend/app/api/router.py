@@ -17,6 +17,7 @@ from backend.app.api.routes.analytics import router as analytics_router
 from backend.app.api.routes.integrations import router as integrations_router
 from backend.app.api.routes.demo import router as demo_router
 from backend.app.api.routes.saas import router as saas_router
+from backend.app.api.routes.cybershield import router as cybershield_router
 
 api_router = APIRouter()
 
@@ -39,3 +40,4 @@ api_router.include_router(analytics_router)
 api_router.include_router(integrations_router)
 api_router.include_router(demo_router)
 api_router.include_router(saas_router)
+api_router.include_router(cybershield_router)

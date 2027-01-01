@@ -3,10 +3,12 @@ import * as api from './services/api';
 import PublicSite from './components/PublicSite';
 import OnboardingWizard from './components/OnboardingWizard';
 import CommandPalette from './components/CommandPalette';
+import CyberShield from './components/CyberShield';
 
 const HOSTED_BETA = import.meta.env.VITE_HOSTED_BETA === 'true';
 const NAV_ITEMS = [
   { id: 'overview', label: 'Overview' },
+  { id: 'cybershield', label: 'CyberShield' },
   { id: 'infrastructure', label: 'Infrastructure' },
   { id: 'observability', label: 'Observability' },
   { id: 'service_health', label: 'Service Health' },
@@ -275,7 +277,7 @@ export default function App() {
       <aside className="sidebar-nav" style={{ width: '236px', borderRight: '1px solid var(--border-color)', background: 'var(--bg-panel)', padding: '16px 12px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
         <div style={{ padding: '4px 10px 14px', borderBottom: '1px solid var(--border-color)', marginBottom: '6px' }}>
           <div style={{ fontSize: '1.05rem', fontWeight: 800 }}>InfraMind <span style={{ color: 'var(--accent)', fontSize: '0.72rem' }}>by VMAKITEC</span></div>
-          <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Powered by Orion Intelligence</div>
+          <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Monitor. Predict. Protect. Explain.</div>
           <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', marginTop: '2px' }}>{authUser?.organization?.name || 'Default Workspace'}</div>
         </div>
         {NAV_ITEMS.map(item => (
@@ -351,6 +353,11 @@ export default function App() {
         )}
 
         <main style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '18px' }}>
+          {/* CYBERSHIELD (AIOps + SecOps) */}
+          {section === 'cybershield' && (
+            <CyberShield incidents={incidents} topology={topology} onNotify={pushNotif} />
+          )}
+
           {/* 1. OVERVIEW */}
           {section === 'overview' && (
             <>
@@ -362,7 +369,7 @@ export default function App() {
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '12px' }}>
                       <div className="panel" style={{ padding: '16px', cursor: 'pointer' }} onClick={() => setSection('reports')}>
                         <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 700 }}>SLA AVAILABILITY</div>
-                        <div style={{ fontSize: '1.6rem', fontWeight: 800, color: businessImpact.sla_compliant ? 'var(--success)' : 'var(--danger)' }}>{businessImpact.availability_percent}%</div>
+                        <div style={{ fontSize: '1.6rem', fontWeight: 800, color: HOSTED_BETA && !telemetry?.cpu ? 'var(--text-secondary)' : businessImpact.sla_compliant ? 'var(--success)' : 'var(--danger)' }}>{HOSTED_BETA && !telemetry?.cpu ? 'Not measured' : `${businessImpact.availability_percent}%`}</div>
                         <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>Target {businessImpact.sla_target_percent}%</div>
                       </div>
                       <div className="panel" style={{ padding: '16px', cursor: 'pointer' }} onClick={() => setSection('incidents')}>

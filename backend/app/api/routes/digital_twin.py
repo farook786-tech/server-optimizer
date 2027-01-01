@@ -52,4 +52,4 @@ async def get_blast_radius(
         if node_id not in {n["id"] for n in graph["nodes"]}:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Topology node not found")
 
-    return await DigitalTwinService.calculate_blast_radius(db, node_id)
+    return await DigitalTwinService.calculate_blast_radius(db, node_id, allowed_server_ids=allowed_server_ids)

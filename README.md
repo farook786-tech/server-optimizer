@@ -8,9 +8,31 @@ InfraMind is an autonomous, real-time AIOps engineering platform built for monit
 
 ---
 
-## 🌌 Orion Intelligence
+## 🌌 Orion Intelligence & CyberShield
 
-**Orion** is the reasoning, investigation, and incident explanation layer of InfraMind.
+**InfraMind by VMAKITEC — Powered by Orion Intelligence**  
+*Monitor. Predict. Protect. Explain.*
+
+**Orion** is the reasoning, investigation, and incident explanation layer of InfraMind, paired with **Orion CyberShield** for unified AIOps + SecOps monitoring.
+
+### Orion CyberShield APIs (`/api/cybershield`)
+- `GET /api/cybershield/overview` — Unified risk score, event counts, and transparent AV scanner status
+- `GET / POST /api/cybershield/events` — Tenant-scoped security events (`CONFIRMED_THREAT`, `SUSPICIOUS`, `INFRASTRUCTURE_ANOMALY`, `NORMAL`) with secret redaction and prompt-injection sanitization
+- `POST /api/cybershield/events/{event_id}/status` — Transition status (`OPEN`, `INVESTIGATING`, `RESOLVED`, `FALSE_POSITIVE`)
+- `GET /api/cybershield/doctor` — Explainable Infrastructure Health Score + Security Risk Score (`Insufficient Data` when telemetry is missing)
+- `GET / POST /api/cybershield/policies` — Read-only-by-default security policies (`auto_contain_enabled=false`)
+- GET /api/cybershield/scanners/status reports unverified customer-host scanners; POST /api/cybershield/scanners/scan returns 501 until agent-side scanning is connected. The shared cloud backend never scans its own filesystem for customers.
+- POST /api/cybershield/agent/events accepts opt-in security telemetry with an organization agent key and enrolled server ID.
+- `POST /api/cybershield/digital-twin/simulate-isolation` — Non-destructive node isolation impact simulation
+- `GET /api/cybershield/incident-replay/{incident_id}?mode=technical|business` — Dual-mode Incident Replay correlating infrastructure events, security events, telemetry samples, and audit logs
+- `GET /api/cybershield/reports/export?format=csv|pdf` — Tenant-scoped security report exports
+
+### Opt-In Agent Security Collection
+```bash
+# Windows (PowerShell) or Linux (Bash)
+python agents/inframind_agent.py --url https://inframind-vmakitec.onrender.com --api-key <ORG_API_KEY> --interval 5 --enable-security --fim-dir /etc/nginx
+```
+Only minimized process metadata and SHA-256 checksums for explicitly configured directories are collected (no passwords, keystrokes, raw packets, or private documents).
 
 ```
                     INFRAMIND

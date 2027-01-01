@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from backend.app.core.database import get_db
+from backend.app.core.config import settings
 from backend.app.core.security import get_optional_auth_context
 from backend.app.models.server import Server
 from backend.app.monitoring.host_collector import host_collector
@@ -35,11 +36,7 @@ async def get_intelligence_overview(
             (await db.execute(select(Server).where(Server.organization_id == ctx["org_id"]))).scalars().all()
         )
         target = next((s for s in org_servers if s.id == server_id or s.hostname == server_id), None) if server_id else (org_servers[0] if org_servers else None)
-        live = (
-            (telemetry_buffer._latest_by_host.get(target.id) or telemetry_buffer._latest_by_host.get(target.hostname))
-            if target
-            else None
-        )
+        live = telemetry_buffer._latest_by_host.get(target.id) if target else None
         if not live:
             now_iso = datetime.now(timezone.utc).isoformat()
             return {
@@ -53,7 +50,7 @@ async def get_intelligence_overview(
                 "risk_assessment": None,
                 "recent_time_series": {"cpu": [], "memory": []},
             }
-        hostname = target.id if target.id in telemetry_buffer._buffers else target.hostname
+        hostname = target.id
     else:
         live = telemetry_buffer.latest_telemetry or await asyncio.to_thread(host_collector.collect_live_telemetry, True)
         hostname = live.get("hostname") or host_collector.hostname
@@ -125,13 +122,27 @@ async def get_intelligence_overview(
 async def get_predictive_risk_center(
     hostname: Optional[str] = Query(None, description="Target hostname (defaults to primary host)"),
     ctx: Optional[Dict[str, Any]] = Depends(get_optional_auth_context),
+    db: AsyncSession = Depends(get_db),
 ) -> Dict[str, Any]:
     """
     Unified Predictive Risk Center:
     Disk time-to-exhaustion, memory growth detection, and walk-forward forecast backtesting.
     """
-    live = telemetry_buffer.latest_telemetry or await asyncio.to_thread(host_collector.collect_live_telemetry, False)
-    target_host = hostname or live.get("hostname") or host_collector.hostname
+    if ctx:
+        servers = list((await db.execute(select(Server).where(Server.organization_id == ctx["org_id"]))).scalars().all())
+        target = next((s for s in servers if s.id == hostname or s.hostname == hostname), None) if hostname else (servers[0] if servers else None)
+        if hostname and not target:
+            raise HTTPException(status_code=404, detail="Server not found in workspace")
+        if not target or target.id not in telemetry_buffer._latest_by_host or telemetry_buffer.is_stale(target.id, timeout_seconds=settings.SERVER_HEARTBEAT_TIMEOUT_SECONDS)[0]:
+            return {"hostname": target.hostname if target else None, "status": "NO_TELEMETRY",
+                    "cpu_forecast": {}, "cpu_backtest": ForecastingEngine.backtest_forecast([]),
+                    "memory_growth": ForecastingEngine.detect_memory_growth([]),
+                    "disk_exhaustion": ForecastingEngine.estimate_disk_time_to_exhaustion([]),
+                    "timestamp": datetime.now(timezone.utc).isoformat()}
+        target_host = target.id
+    else:
+        live = telemetry_buffer.latest_telemetry or await asyncio.to_thread(host_collector.collect_live_telemetry, False)
+        target_host = hostname or live.get("hostname") or host_collector.hostname
 
     cpu_history = telemetry_buffer.get_metric_history(target_host, "cpu_utilization", max_samples=120)
     mem_history = telemetry_buffer.get_metric_history(target_host, "memory_utilization", max_samples=120)

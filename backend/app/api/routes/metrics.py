@@ -42,7 +42,7 @@ async def get_live_metrics(
         target = next((s for s in org_servers if s.id == server_id or s.hostname == server_id), None) if server_id else (org_servers[0] if org_servers else None)
         if not target:
             return {"status": "NO_TELEMETRY", "organization_id": ctx["org_id"], "hostname": None}
-        latest = telemetry_buffer._latest_by_host.get(target.id) or telemetry_buffer._latest_by_host.get(target.hostname)
+        latest = telemetry_buffer._latest_by_host.get(target.id)
         if not latest:
             return {"status": "NO_TELEMETRY", "organization_id": ctx["org_id"], "server_id": target.id, "hostname": target.hostname}
         return latest

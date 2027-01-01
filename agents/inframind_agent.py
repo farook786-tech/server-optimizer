@@ -4,8 +4,10 @@ Collects real OS telemetry using psutil and streams it securely to InfraMind.
 """
 import argparse
 from collections import deque
+import hashlib
 import json
 import os
+from pathlib import Path
 import platform
 import socket
 import time
@@ -125,19 +127,56 @@ def run_once(base_url: str, server_id: str, api_key: str | None = None) -> dict:
     return {"heartbeat": hb, "ingest": ingest}
 
 
+def collect_fim_hashes(directories: list[str]) -> dict[str, str]:
+    """Opt-in lightweight SHA-256 file integrity snapshots for explicitly configured directories."""
+    hashes: dict[str, str] = {}
+    for d in directories:
+        p = Path(d)
+        if not p.exists() or not p.is_dir():
+            continue
+        for entry in list(p.iterdir())[:50]:
+            if entry.is_file() and not entry.is_symlink():
+                try:
+                    hashes[str(entry)] = hashlib.sha256(entry.read_bytes()).hexdigest()
+                except Exception:
+                    continue
+    return hashes
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="InfraMind Cross-Platform Host Agent")
     parser.add_argument("--url", default="http://127.0.0.1:8000", help="InfraMind API base URL")
     parser.add_argument("--api-key", default=os.getenv("INFRAMIND_API_KEY"), help="Organization Agent API Key")
     parser.add_argument("--interval", type=int, default=5, help="Collection interval in seconds")
     parser.add_argument("--once", action="store_true", help="Send one sample and exit")
+    parser.add_argument("--enable-security", action="store_true", help="Opt-in lightweight CyberShield security telemetry")
+    parser.add_argument("--fim-dir", action="append", default=[], help="Explicit directory for opt-in file integrity monitoring")
     args = parser.parse_args()
 
     sid = register_node(args.url, args.api_key) or socket.gethostname()
+    baseline_fim = collect_fim_hashes(args.fim_dir) if (args.enable_security and args.fim_dir) else {}
     offline_buffer = deque(maxlen=100)
     while True:
         snap = collect_snapshot()
         offline_buffer.append(snap)
+        if args.enable_security and args.fim_dir:
+            current_fim = collect_fim_hashes(args.fim_dir)
+            for fpath, digest in current_fim.items():
+                if fpath in baseline_fim and baseline_fim[fpath] != digest:
+                    try:
+                        post_json(
+                            f"{args.url}/api/cybershield/agent/events",
+                            {
+                                "server_id": sid,
+                                "hostname": socket.gethostname(),
+                                "event_type": "FILE_INTEGRITY",
+                                "evidence": {"path": fpath, "changed": True},
+                            },
+                            args.api_key,
+                        )
+                    except Exception:
+                        pass
+            baseline_fim = current_fim
         while offline_buffer:
             buffered = offline_buffer[0]
             try:

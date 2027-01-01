@@ -136,3 +136,26 @@ export const checkoutSandbox = (plan_tier, gateway = 'stripe_sandbox') => fetch(
 export const createSupportTicket = (payload) => fetch(`${API_BASE}/saas/support-tickets`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...getAuthHeaders() }, body: JSON.stringify(payload) }).then(handleJson);
 export const fetchSupportTickets = () => fetch(`${API_BASE}/saas/support-tickets`, { headers: getAuthHeaders() }).then(handleJson);
 export const getReportExportUrl = (format = 'csv') => `${API_BASE}/saas/reports/export?format=${format}`;
+
+// Orion CyberShield APIs
+export const fetchCyberShieldOverview = () => fetch(`${API_BASE}/cybershield/overview`, { headers: getAuthHeaders() }).then(handleJson);
+export const fetchSecurityEvents = () => fetch(`${API_BASE}/cybershield/events`, { headers: getAuthHeaders() }).then(handleJson);
+export const updateSecurityEventStatus = (id, status) => fetch(`${API_BASE}/cybershield/events/${id}/status`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...getAuthHeaders() }, body: JSON.stringify({ new_status: status }) }).then(handleJson);
+export const fetchSecurityDoctor = (serverId = '') => fetch(`${API_BASE}/cybershield/doctor${serverId ? `?server_id=${encodeURIComponent(serverId)}` : ''}`, { headers: getAuthHeaders() }).then(handleJson);
+export const fetchSecurityPolicies = () => fetch(`${API_BASE}/cybershield/policies`, { headers: getAuthHeaders() }).then(handleJson);
+export const createSecurityPolicy = (payload) => fetch(`${API_BASE}/cybershield/policies`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...getAuthHeaders() }, body: JSON.stringify(payload) }).then(handleJson);
+export const simulateNodeIsolation = (nodeId) => fetch(`${API_BASE}/cybershield/digital-twin/simulate-isolation`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...getAuthHeaders() }, body: JSON.stringify({ node_id: nodeId }) }).then(handleJson);
+export const fetchDualModeReplay = (incidentId, mode = 'technical') => fetch(`${API_BASE}/cybershield/incident-replay/${incidentId}?mode=${mode}`, { headers: getAuthHeaders() }).then(handleJson);
+export async function downloadCyberShieldReport(format = 'csv') {
+  const res = await fetch(`${API_BASE}/cybershield/reports/export?format=${encodeURIComponent(format)}`, { headers: { ...getAuthHeaders() } });
+  if (!res.ok) throw new Error(`Security report download failed (HTTP ${res.status})`);
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `orion-cybershield-report.${format}`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}

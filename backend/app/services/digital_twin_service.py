@@ -84,11 +84,11 @@ class DigitalTwinService:
         return {"nodes": nodes, "edges": edges}
 
     @staticmethod
-    async def calculate_blast_radius(db: AsyncSession, root_node_id: str) -> Dict[str, Any]:
+    async def calculate_blast_radius(db: AsyncSession, root_node_id: str, allowed_server_ids: Optional[List[str]] = None) -> Dict[str, Any]:
         """
         Calculate failure blast radius by traversing downstream dependency edges from a failing node.
         """
-        graph = await DigitalTwinService.get_topology_graph(db)
+        graph = await DigitalTwinService.get_topology_graph(db, allowed_server_ids=allowed_server_ids)
         nodes_by_id = {n["id"]: n for n in graph["nodes"]}
         
         if root_node_id not in nodes_by_id:

@@ -83,7 +83,7 @@ CRITICAL OPERATIONAL RULES:
         mem = live_telemetry.get("memory", {}).get("utilization_percent", 0.0)
         disk = live_telemetry.get("disk", {}).get("utilization_percent", 0.0)
         top_procs = live_telemetry.get("top_processes", [])
-        top_proc = top_procs[0] if top_procs else {"name": "system", "cpu_percent": 0.0, "pid": 0}
+        top_proc = top_procs[0] if top_procs else None
 
         context_payload = {
             "hostname": hostname,
@@ -106,32 +106,37 @@ CRITICAL OPERATIONAL RULES:
         # 1. Observed Facts
         observed_facts = [
             f"Host '{hostname}' current telemetry: CPU {cpu}%, Memory {mem}%, Disk {disk}%.",
-            f"Primary CPU consumer is PID {top_proc.get('pid', 'N/A')} ({top_proc.get('name')}) at {top_proc.get('cpu_percent')}% CPU.",
         ]
+        if top_proc:
+            observed_facts.append(f"Primary CPU consumer is PID {top_proc.get('pid', 'N/A')} ({top_proc.get('name')}) at {top_proc.get('cpu_percent')}% CPU.")
+        else:
+            observed_facts.append("Process-level CPU measurements are unavailable.")
         if anomalies:
             observed_facts.append(
                 f"Active anomaly detected on metric '{anomalies[0].get('metric_name', 'cpu')}': {anomalies[0].get('explanation', 'Deviation from baseline.')}"
             )
         else:
-            observed_facts.append("Telemetry metrics operating within normal baseline boundaries.")
+            observed_facts.append("No anomaly events are present in the available context.")
 
         # 2. Predictions
         pred_30m = forecast_data.get(30, {}).get("predicted_value", cpu)
         pred_5m = forecast_data.get(5, {}).get("predicted_value", cpu)
         predictions = [
             f"30-minute demand forecast projects CPU utilization at ~{pred_30m}% (5m projection: {pred_5m}%).",
-        ]
-        if pred_30m >= 85.0:
+        ] if forecast_data else []
+        if forecast_data and pred_30m >= 85.0:
             predictions.append("High probability of sustained resource pressure within the next 30 minutes.")
 
         # 3. Root Cause Hypotheses
         hypotheses = []
-        if cpu >= 80.0:
+        if cpu >= 80.0 and top_proc:
             hypotheses.append({
                 "candidate": f"CPU saturation driven by process '{top_proc.get('name')}'",
                 "confidence": 0.88,
                 "evidence": f"Process '{top_proc.get('name')}' accounts for {top_proc.get('cpu_percent')}% host utilization.",
             })
+        elif cpu >= 80.0:
+            hypotheses.append({"candidate": "CPU resource pressure; process cause unknown", "confidence": 0.6, "evidence": f"Observed CPU utilization is {cpu}%; per-process measurements are unavailable."})
         if mem >= 85.0:
             hypotheses.append({
                 "candidate": "Memory pressure / Working set expansion",
@@ -140,15 +145,17 @@ CRITICAL OPERATIONAL RULES:
             })
         if not hypotheses:
             hypotheses.append({
-                "candidate": "Nominal operations within baseline tolerances",
-                "confidence": 0.95,
-                "evidence": "Observed metrics, error rates, and load averages within normal operating parameters.",
+                "candidate": "No high CPU or memory pressure observed in this sample",
+                "confidence": 0.7,
+                "evidence": "Observed CPU and memory utilization are below the configured pressure thresholds; this does not establish overall service health.",
             })
 
         # 4. Recommended SRE Actions
         recommendations = []
-        if cpu >= 80.0:
+        if cpu >= 80.0 and top_proc:
             recommendations.append(f"Inspect process PID {top_proc.get('pid')} or evaluate horizontal scaling.")
+        elif cpu >= 80.0:
+            recommendations.append("Inspect high-CPU processes on the monitored server or evaluate horizontal scaling.")
         if mem >= 85.0:
             recommendations.append("Execute cache flush or inspect memory allocation leaks.")
         if not recommendations:
@@ -175,6 +182,10 @@ CRITICAL OPERATIONAL RULES:
             severity_class = "P4_LOW"
 
         known_uncertainties = []
+        if not forecast_data:
+            known_uncertainties.append("Insufficient telemetry history for a demand forecast.")
+        if not top_proc:
+            known_uncertainties.append("No process-level CPU measurements were supplied by the agent.")
         if not anomalies:
             known_uncertainties.append("No active anomaly events recorded in the current evaluation window.")
         if not dependencies:
@@ -183,7 +194,7 @@ CRITICAL OPERATIONAL RULES:
             known_uncertainties.append("External LLM synthesis disabled (OPENAI_API_KEY not configured); deterministic SRE engine active.")
 
         proposed_remediation = []
-        if cpu >= 80.0:
+        if cpu >= 80.0 and top_proc:
             proposed_remediation.append({
                 "action_type": "THROTTLE_OR_RESTART_PROCESS",
                 "target": f"PID {top_proc.get('pid')} ({top_proc.get('name')})",

@@ -1,6 +1,6 @@
 import asyncio
 from typing import Any, Dict, Optional
-from fastapi import APIRouter, Body, Depends
+from fastapi import APIRouter, Body, Depends, HTTPException
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from backend.app.core.config import settings
@@ -42,15 +42,29 @@ async def investigate_with_orion(
     elif org_servers:
         target_srv = org_servers[0]
 
-    if target_srv and target_srv.id in telemetry_buffer._latest_by_host:
-        live = telemetry_buffer._latest_by_host[target_srv.id]
+    if org_id:
+        if server_id and not target_srv:
+            raise HTTPException(status_code=404, detail="Server not found in workspace")
+        live = telemetry_buffer._latest_by_host.get(target_srv.id) if target_srv else None
+        if not live or telemetry_buffer.is_stale(target_srv.id, timeout_seconds=settings.SERVER_HEARTBEAT_TIMEOUT_SECONDS)[0]:
+            reason = "No monitored servers have been enrolled." if not target_srv else "No recent telemetry is available for this server."
+            steps = ["Connect or restart your monitoring agent, then retry after recent telemetry arrives."]
+            return {
+                "engine": "Orion Intelligence", "engine_version": "2.0", "query": query,
+                "target_host": target_srv.hostname if target_srv else "no-servers-enrolled",
+                "grounding_status": "INSUFFICIENT_DATA", "observed_facts": [reason],
+                "observed_evidence": [reason], "predictions": [], "hypotheses": [],
+                "possible_root_causes": [], "affected_infrastructure": [],
+                "recommended_investigations": steps, "recommended_investigation_steps": steps,
+                "known_uncertainties": ["Infrastructure health cannot be inferred without recent measurements."],
+                "prediction_confidence": None, "supporting_metrics": None,
+                "severity_classification": "UNKNOWN", "llm_analysis": None,
+                "proposed_remediation": [], "similar_historical_incidents": [],
+                "disk_exhaustion_estimate": ForecastingEngine.estimate_disk_time_to_exhaustion([]),
+                "memory_growth_analysis": ForecastingEngine.detect_memory_growth([]),
+            }
         hostname = target_srv.hostname
         buf_key = target_srv.id
-    elif org_id and not org_servers:
-        # Registered org with no monitored servers yet: never leak host telemetry
-        live = {"hostname": "unassigned", "cpu": {"utilization_percent": 0.0}, "memory": {"utilization_percent": 0.0}, "disk": {"utilization_percent": 0.0}, "top_processes": []}
-        hostname = "no-servers-enrolled"
-        buf_key = "no-servers-enrolled"
     else:
         live = telemetry_buffer.latest_telemetry or await asyncio.to_thread(host_collector.collect_live_telemetry, True)
         hostname = live.get("hostname") or host_collector.hostname
@@ -64,7 +78,7 @@ async def investigate_with_orion(
     disk_history = telemetry_buffer.get_metric_history(buf_key, "disk_utilization", max_samples=60)
     mem_history = telemetry_buffer.get_metric_history(buf_key, "memory_utilization", max_samples=60)
 
-    forecast = ForecastingEngine.forecast_horizons(cpu_history)
+    forecast = ForecastingEngine.forecast_horizons(cpu_history) if not org_id or len(cpu_history) >= 5 else {}
     disk_tte = ForecastingEngine.estimate_disk_time_to_exhaustion(disk_history)
     mem_growth = ForecastingEngine.detect_memory_growth(mem_history)
 
@@ -78,7 +92,7 @@ async def investigate_with_orion(
     anomalies = [a.to_dict() for a in (await db.execute(anom_stmt)).scalars().all()]
     active_incidents = [i.to_dict() for i in (await db.execute(inc_stmt)).scalars().all()]
 
-    graph = await DigitalTwinService.get_topology_graph(db)
+    graph = await DigitalTwinService.get_topology_graph(db, allowed_server_ids=[s.id for s in org_servers] if org_id else None)
     dependencies = graph.get("nodes", [])
 
     result = await OrionIntelligenceService.investigate(
